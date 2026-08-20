@@ -35,7 +35,14 @@ execute_backup(){
     DUMP_FILENAME_LIST+=("${DBNAME}.${SEQ}.custom.dump")
   fi
 
-  pg_dump -Fc -f ${TMP_DUMP_FILEPATH} ${DBNAME} || exit $?
+  # DUMP_COMPRESSION が空または未設定なら ${VAR:+...} ごと消え、--compress は一切付かない
+  # （＝pg_dump 既定の gzip）。PostgreSQL 15以前のクライアントは --compress=zstd を受け付けない
+  # ため、15 / 13 タグのイメージは空でビルドされる。既定値と経緯は Dockerfile を参照。
+  # なお下の pg_dump -s（スキーマダンプ）には意図的に付けない。平文形式も --compress の対象で
+  # はある（PG16以降なら zstd も指定でき、指定すると出力ファイル全体が圧縮される。既定が
+  # 「圧縮なし」なだけだ）が、付けると .schema.sql が圧縮バイナリになり、平文SQLを期待する
+  # 利用側が壊れる。よってスキーマダンプは平文のままとする。
+  pg_dump -Fc ${DUMP_COMPRESSION:+--compress="${DUMP_COMPRESSION}"} -f ${TMP_DUMP_FILEPATH} ${DBNAME} || exit $?
   ls -la ${TMP_DUMP_FILEPATH}
   MD5=$(md5sum "${TMP_DUMP_FILEPATH}")
   echo "MD5: ${MD5}"

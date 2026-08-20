@@ -16,12 +16,21 @@ jobs:
     strategy:
       matrix:
         include:
-          - { tag: "latest", version: "18", repo: "edge" }
-          - { tag: "18", version: "18", repo: "edge" }
-          - { tag: "17", version: "17", repo: "edge" }
-          - { tag: "16", version: "16", repo: "edge" }
-          - { tag: "15", version: "15", repo: "v3.19" }
-          - { tag: "13", version: "13", repo: "v3.16" }
+          # compression: pg_dump --compress に渡す圧縮方式（Dockerfile の DUMP_COMPRESSION ビルド引数）。
+          #   zstd:1 を既定とする。実測（対象は約64GiB相当のDB）では、ダンプ 18分48秒のうち
+          #   10分57秒が gzip の圧縮計算だった。zstd:1 では 7分30秒、出力サイズも
+          #   4.7GiB → 3.25GiB と、速度・サイズの双方が改善する。速くなった実因は zstd が
+          #   1バイトあたりの処理として単純に速いことで、pg_dump の圧縮は gzip も zstd も
+          #   シングルスレッドのため、ホストのコア数は速度差に無関係だ。
+          #   ただし pg_dump の --compress が zstd を受け付けるのは PostgreSQL 16 以降であり、
+          #   15 / 13 では `invalid value "zstd:1" for option -Z/--compress` で全バックアップが
+          #   即失敗する。よってこの2タグだけは空（＝--compress を付けない＝従来どおり gzip）とする。
+          - { tag: "latest", version: "18", repo: "edge", compression: "zstd:1" }
+          - { tag: "18", version: "18", repo: "edge", compression: "zstd:1" }
+          - { tag: "17", version: "17", repo: "edge", compression: "zstd:1" }
+          - { tag: "16", version: "16", repo: "edge", compression: "zstd:1" }
+          - { tag: "15", version: "15", repo: "v3.19", compression: "" }  # PostgreSQL 15以前は zstd 非対応
+          - { tag: "13", version: "13", repo: "v3.16", compression: "" }  # PostgreSQL 15以前は zstd 非対応
     steps:
       - name: checkout
         uses: actions/checkout@v6
@@ -42,6 +51,7 @@ jobs:
           build-args: |
             REPO_VERSION=${{ matrix.repo }}
             POSTGRES_VERSION=${{ matrix.version }}
+            DUMP_COMPRESSION=${{ matrix.compression }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
           provenance: false
