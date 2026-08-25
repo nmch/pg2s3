@@ -3,8 +3,22 @@ FROM alpine:3
 ARG REPO_VERSION="edge"
 ARG POSTGRES_VERSION="17"
 
+# tzdata を入れている理由:
+#   Alpine は既定でタイムゾーンデータベース（/usr/share/zoneinfo）を持たない。この状態では
+#   TZ=Asia/Tokyo を渡しても参照先のゾーン定義が存在せず、BusyBox の date（TZ の解決は
+#   musl libc が担う）も go-cron（Go の time パッケージが /usr/share/zoneinfo を読む）も
+#   解決に失敗して UTC のまま動く。
+#   結果、HISTORY=HDM のときに backup.sh が date +%H / %d / %m で組み立てるスロット名
+#   （.h<HH> / .d<DD> / .m<MM>）と go-cron のスケジュールがともに UTC 基準になり、
+#   日次スロットの切り替わりが 09:00 JST にずれていた。
+#   tzdata を同梱すれば、TZ 環境変数ひとつで go-cron の起動時刻と backup.sh のスロット名の
+#   両方が同じローカル時刻に揃う。
+#
+#   TZ に ENV の既定値は置かない。利用者が TZ を渡さない限り UTC のままとし、既存の
+#   ファイル名・実行時刻を変えないためである。ローカル時刻で運用したい場合のみ
+#   実行時に TZ を指定する（例: ECS タスク定義の環境変数 TZ=Asia/Tokyo）。
 RUN apk update \
- && apk add --repository https://dl-cdn.alpinelinux.org/alpine/${REPO_VERSION}/main --repository https://dl-cdn.alpinelinux.org/alpine/${REPO_VERSION}/community bash py3-pip aws-cli curl postgresql${POSTGRES_VERSION}-client \
+ && apk add --repository https://dl-cdn.alpinelinux.org/alpine/${REPO_VERSION}/main --repository https://dl-cdn.alpinelinux.org/alpine/${REPO_VERSION}/community bash py3-pip aws-cli curl tzdata postgresql${POSTGRES_VERSION}-client \
  && curl -L --insecure https://github.com/odise/go-cron/releases/download/v0.0.6/go-cron-linux.gz | zcat > /usr/local/bin/go-cron \
  && chmod u+x /usr/local/bin/go-cron \
  && rm -rf /var/cache/apk/*
